@@ -20,14 +20,14 @@ public final class TerrainUniforms {
     static final String[] NAMES = {
             "u_AurumMode", "u_LightDir", "u_LightColor", "u_SkyAmbient", "u_GroundAmbient", "u_BlockLightColor",
             "u_TerrainParams", "u_NormalTex", "u_BounceTex", "u_WindPhase", "u_WindParams", "u_GustOffset",
-            "u_CameraMod", "u_NoiseTex", "u_ToneParams", "u_WhiteBalance",
+            "u_CameraMod", "u_NoiseTex", "", "",
             "u_ShadowMap", "u_ShadowMatrix", "u_ShadowParams", "u_ShadowParams2",
             "u_EntityShadowMap", "u_EntityShadowMatrix", "u_EntityShadowParams",
             "u_ShadowMapPrev", "u_ShadowMatrixPrev",
-            "u_AurumPass", "u_SkyLut", "u_SkyGrade", "u_OpaqueDepth", "u_OpaqueColor", "u_WaterNormalTex",
-            "u_WaterParams", "u_WaterScroll", "u_SunDirW", "u_SkyTone", "u_PbrTex", "u_PbrParams", "u_PbrScale",
+            "u_AurumPass", "u_Sky[0]", "", "u_OpaqueDepth", "u_OpaqueColor", "u_WaterNormalTex",
+            "u_WaterParams", "u_WaterScroll", "u_SunDirW", "", "u_PbrTex", "u_PbrParams", "u_PbrScale",
             "u_SkySideToward", "u_SkySideAway", "u_CloudReflection", "u_PrevCloudViewProj", "u_CloudReflectionOn",
-            "u_SkyAppearance", "u_WaterLake", "u_VoxelLight", "u_VoxelParams", "u_VoxelOrigin",
+            "", "u_WaterLake", "u_VoxelLight", "u_VoxelParams", "u_VoxelOrigin",
             "u_CloudSdf", "u_CloudShadow", "u_CloudLayout", "u_FoliageDepth", "u_PixelLight", "u_LightingDebug", "u_LocalLightPosLevel[0]", "u_LocalLightColor[0]", "u_LocalLightCount"
     };
 
@@ -38,7 +38,6 @@ public final class TerrainUniforms {
     public static final int UNIT_ENTITY_SHADOW = 7;
     public static final int UNIT_SHADOW_PREV = 8;
     public static final int UNIT_OPAQUE_DEPTH = 9;
-    public static final int UNIT_SKY_LUT = 10;
     public static final int UNIT_OPAQUE_COLOR = 11;
     /** Above GlStateManager's 12 tracked units: bound with raw GL. */
     public static final int UNIT_WATER_NORMAL = 12;
@@ -93,8 +92,6 @@ public final class TerrainUniforms {
         GL20C.glUniform2f(loc[11], WindState.gustX, WindState.gustZ);
         GL20C.glUniform3fv(loc[12], cameraMod);
         GL20C.glUniform1i(loc[13], UNIT_NOISE);
-        GL20C.glUniform4f(loc[14], c.tonemap.ordinal(), Atmosphere.exposure, 0f, 0f);
-        GL20C.glUniform3fv(loc[15], Atmosphere.whiteBalance);
 
         boolean shadows = ShadowRenderer.usable();
         GL20C.glUniform1i(loc[16], UNIT_SHADOW);
@@ -130,13 +127,9 @@ public final class TerrainUniforms {
         GL20C.glUniform4f(loc[22], entities ? 1f : 0f, EntityShadows.inverseResolution(), 0f, 0f);
         GlUtil.bindTexture(UNIT_ENTITY_SHADOW, entities ? EntityShadows.texture() : ShadowRenderer.frontTexture());
 
-        // Sky table and sun direction: water reflections and PBR sky reflections, every pass.
-        GL20C.glUniform1i(loc[26], UNIT_SKY_LUT);
-        GL20C.glUniform1f(loc[27], Atmosphere.skyGrade());
-        GL20C.glUniform4f(loc[34], Atmosphere.skyTone[0], Atmosphere.skyTone[1], Atmosphere.golden, 0f);
-        GL20C.glUniform4f(loc[43], Atmosphere.skyAppearance[0], Atmosphere.skyAppearance[1], 0f, 0f);
+        // Sky colours and sun direction: water reflections and PBR sky reflections, every pass.
+        GL20C.glUniform4fv(loc[26], Atmosphere.sky);
         GL20C.glUniform3f(loc[33], Atmosphere.sunDir[0], Atmosphere.sunDir[1], Atmosphere.sunDir[2]);
-        GlUtil.bindTexture(UNIT_SKY_LUT, dev.impeccable.aurum.sky.SkyState.texture());
         boolean voxel = mode == 1 && dev.impeccable.aurum.render.VoxelLighting.usable();
         GL20C.glUniform1i(loc[56], voxel ? dev.impeccable.aurum.render.VoxelLighting.lightCount() : 0);
         if (voxel) {
@@ -181,7 +174,7 @@ public final class TerrainUniforms {
         GlUtil.bindTextureHigh(UNIT_PBR, AurumTextures.pbrAtlas());
         GL20C.glUniform1f(loc[37], dev.impeccable.aurum.bake.AtlasBaker.scale);
 
-        boolean water = translucent && WaterPass.captured && dev.impeccable.aurum.sky.SkyState.current() != null;
+        boolean water = translucent && WaterPass.captured && Atmosphere.ready;
         GL20C.glUniform1i(loc[25], water ? 1 : 0);
         if (water) {
             GL20C.glUniform1f(loc[44], c.waterStyle == dev.impeccable.aurum.config.WaterStyle.CALM_LAKE

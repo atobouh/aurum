@@ -1,6 +1,6 @@
 package dev.impeccable.aurum.config;
 
-/** Display transforms. Order matters: the ordinal is sent to the shaders. */
+/** The display curve. Order matters: the ordinal is sent to the shader (include/display.glsl). */
 public enum Tonemap {
-    FILMIC, AGX, NONE, PHOTON
+    GOLD, PHOTON, NONE
 }

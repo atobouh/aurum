@@ -71,7 +71,7 @@ public final class WaterPass {
         }
         width = main.textureWidth;
         height = main.textureHeight;
-        colorTex = GlUtil.createTexture(GL11C.GL_RGBA8, width, height, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR);
+        colorTex = GlUtil.createTexture(GL30C.GL_RGBA16F, width, height, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_LINEAR);
         // Depth in the main buffer's own format, or the blit fails.
         GlStateManager._bindTexture(main.getDepthAttachment());
         int format = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT);

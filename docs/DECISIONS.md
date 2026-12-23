@@ -460,3 +460,16 @@ and noon "felt Photonic". Their frame rate: 30 FPS at 23 chunks, 60 FPS at 11.
   - The blocky style is still in settings.
 - **Rain.** The user's rain frame showed vanilla clouds and water. A rain render with 0.8.9 has Aurum fully
   active, so Aurum was probably switched off (F6) there.
+
+## 0.10.0: HDR pipeline, keyframed sky and light (2026-12-23)
+
+Details in docs/research/GOLD_PIPELINE.md. Deviations from AURUM_SPEC.md:
+
+- The sky is no longer a physically computed lookup table. It is an analytic gradient with hand-chosen colours.
+- The main framebuffer is float (RGBA16F) instead of RGBA8, and world shaders no longer tonemap.
+- Valley (height) fog, the separate distance haze and the sky colour sliders were removed, with other settings
+  that had no effect.
+- Tonemap choices are now Aurum (default), Punchy (Photon-style) and Off. Config v16 resets colour sliders to the
+  new neutral defaults.
+- The Photon reference is no longer a lock (user's choice). The aim is Complementary-like clarity with our own
+  colours. The water is unchanged in shape and reflections; its glint was rescaled for HDR.

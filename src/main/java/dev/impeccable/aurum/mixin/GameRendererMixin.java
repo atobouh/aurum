@@ -60,6 +60,7 @@ public abstract class GameRendererMixin {
     private void aurum$timeWorld(WorldRenderer worldRenderer, MatrixStack matrices, float tickDelta, long limitTime,
                                  boolean renderBlockOutline, Camera camera, GameRenderer gameRenderer,
                                  LightmapTextureManager lightmap, Matrix4f projection, Operation<Void> original) {
+        PostPass.ensureHdr(MinecraftClient.getInstance().getFramebuffer());
         FrameDirector.beforeWorld(camera, matrices.peek().getPositionMatrix(), projection);
         int t = GpuTimers.begin(TimerSection.WORLD);
         original.call(worldRenderer, matrices, tickDelta, limitTime, renderBlockOutline, camera, gameRenderer, lightmap, projection);

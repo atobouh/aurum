@@ -80,5 +80,5 @@ vec3 aurum_shadeTerrain(vec4 tex, vec4 vertexColor, vec2 lightCoord, vec3 pos, v
         // Emission (glowing ores, lamps): the texture glows in its own colour, picked up by bloom.
         color += albedo * pbr.b * u_PbrParams.w * u_BlockLightColor.r;
     }
-    return aurum_tonemap(color);
+    return aurum_encode(color);
 }

@@ -156,7 +156,7 @@ vec3 aurum_shadeWater(vec4 tex, vec4 vertexColor, vec2 lightCoord, vec3 pos, vec
     vec3 deepAlbedo = vec3(0.006, 0.016, 0.018) * tintN * 1.6;
     vec3 deepHdr = (u_SkyAmbient * skyVis * 1.6 + u_LightColor * sunUp * 0.4 * sunVisible) * deepAlbedo
                    + localLight * deepAlbedo * 0.5;
-    vec3 deep = aurum_toLinear(aurum_tonemap(deepHdr));
+    vec3 deep = aurum_toLinear(aurum_encode(deepHdr));
     vec3 under = behind * trans + deep * (1.0 - trans);
 
     // ---- The vanilla water skin: the texture itself, lit like terrain, laid thinly over what is underneath.
@@ -170,13 +170,13 @@ vec3 aurum_shadeWater(vec4 tex, vec4 vertexColor, vec2 lightCoord, vec3 pos, vec
     float ndl = max(dot(n, u_LightDir), 0.0);
     vec3 skinHdr = skin * (u_SkyAmbient * skyVis * 1.2 + u_LightColor * ndl * sunVisible
                            + localLight);
-    vec3 skinLit = aurum_toLinear(aurum_tonemap(skinHdr));
+    vec3 skinLit = aurum_toLinear(aurum_encode(skinHdr));
     under = mix(under, skinLit, 0.09);
 
     // ---- Reflection: terrain (screen space) where found, otherwise the real sky.
     vec3 R = reflect(V, n);
     R.y = abs(R.y);
-    vec3 refl = aurum_toLinear(aurum_tonemap(aurum_skyRadiance(R, u_SunDirW))) * mix(0.2, 1.0, skyVis);
+    vec3 refl = aurum_toLinear(aurum_encode(aurum_skyRadiance(R, u_SunDirW))) * mix(0.2, 1.0, skyVis);
     // Clouds are drawn after translucent terrain: reproject last frame's premultiplied cloud colour into the
     // reflected direction, with a feathered screen edge falling back to the sky.
     if (u_CloudReflectionOn > 0.5 && ng.y > 0.3 && R.y > 0.02) {
@@ -208,8 +208,8 @@ vec3 aurum_shadeWater(vec4 tex, vec4 vertexColor, vec2 lightCoord, vec3 pos, vec
         vec3 H = normalize(u_LightDir - V);
         float nh = max(dot(n, H), 0.0);
         float spec = pow(nh, 900.0) * 30.0 + pow(nh, 120.0) * 0.6;
-        vec3 glint = aurum_toLinear(aurum_tonemap(u_LightColor * spec * sunVisible * fresnel * 2.0));
-        color += glint * max(vec3(1.0) - color, vec3(0.0)) * 0.9;
+        vec3 glint = u_LightColor * spec * sunVisible * fresnel * 5.0;
+        color += glint * 0.9;
     }
 
     // ---- Shore line: a thin, bright, lit-white line where the surface meets a block (sand, a bank, a wall), with
@@ -228,7 +228,7 @@ vec3 aurum_shadeWater(vec4 tex, vec4 vertexColor, vec2 lightCoord, vec3 pos, vec
         float shimmer = 0.7 + 0.3 * sin(6.2831853 * (h + u_WaterScroll.x * 4.0));
         vec3 foamHdr = u_SkyAmbient * skyVis * 1.3 + u_LightColor * sunUp * sunVisible * 0.7
                      + localLight * 0.4;
-        vec3 foam = aurum_toLinear(aurum_tonemap(foamHdr));
+        vec3 foam = aurum_toLinear(aurum_encode(foamHdr));
         color = mix(color, foam, clamp(line0 * 0.85 * shimmer + halo * 0.10, 0.0, 0.85));
     }
 

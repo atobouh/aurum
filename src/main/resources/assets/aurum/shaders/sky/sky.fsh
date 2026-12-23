@@ -2,15 +2,14 @@
 
 #include "common.glsl"
 #import <aurum:include/tonemap.glsl>
-#import <aurum:include/sky_lut.glsl>
+#import <aurum:include/sky_model.glsl>
 
-// Aurum sky: one lookup-table read per pixel plus an analytic sun disc. Drawn in place of vanilla's sky dome;
+// Aurum sky: an analytic gradient plus a sun disc. Drawn in place of vanilla's sky dome;
 // vanilla still draws the stars and moon on top.
 
 uniform mat4 u_InvViewProj;
 uniform vec3 u_SunDir;
 uniform vec3 u_SunDisc;     // disc radiance (zero below the horizon and in rain)
-uniform vec4 u_SunGlow;     // rgb warm scattered sunlight, a = golden-hour amount
 uniform float u_SunShape;   // 0 round disc, 1 square (Minecraft-style)
 
 in vec2 v_Uv;
@@ -25,9 +24,9 @@ void main() {
     if (u_SunShape < 0.5) {
         // A larger, legible disc with a narrow anti-aliased limb. The atmosphere supplies the broad halo.
         // A low sun reads larger (Photon's sunsets: a broad glowing disc), about 2.5 degrees by day, 4 at the horizon.
-        float d0 = mix(0.99895, 0.99760, u_SunGlow.a), d1 = mix(0.99912, 0.99790, u_SunGlow.a);
+        float d0 = mix(0.99895, 0.99760, u_Sky[1].w), d1 = mix(0.99912, 0.99790, u_Sky[1].w);
         float disc = smoothstep(d0, d1, c);
-        float limb = 0.6 + 0.4 * smoothstep(d1, mix(0.99970, 0.99930, u_SunGlow.a), c);
+        float limb = 0.6 + 0.4 * smoothstep(d1, mix(0.99970, 0.99930, u_Sky[1].w), c);
         float halo = pow(max(c, 0.0), 1500.0) * 0.045 + pow(max(c, 0.0), 240.0) * 0.010;
         color += u_SunDisc * (disc * limb + halo);
     } else if (c > 0.95) {
@@ -48,11 +47,10 @@ void main() {
         float rim = (1.0 - smoothstep(1.3 * S - px, 1.45 * S, m)) * 0.14 + exp(-max(m - S, 0.0) * 22.0) * 0.06;
         color += u_SunDisc * (core * centre + rim * (1.0 - core));
     }
-    // Keep the aureole around the disc; the LUT already supplies the broad atmospheric sunset gradient.
+    // A tight halo right at the disc; the wide glow is part of the sky itself. The square sun keeps it faint.
     float cg = max(c, 0.0);
-    // The square sun keeps only the wide glow: a tight round glow as bright as the square would swallow its edges.
     float tight = u_SunShape < 0.5 ? 1.0 : 0.12;
-    color += u_SunGlow.rgb * (pow(cg, 10.0) * 0.20 + (pow(cg, 40.0) * 0.80 + pow(cg, 400.0) * 2.20) * tight) * (0.15 + 0.85 * u_SunGlow.a);
+    color += u_Sky[3].rgb * pow(cg, 300.0) * 1.6 * tight;
 
-    fragColor = vec4(aurum_tonemap(color), 1.0);
+    fragColor = vec4(aurum_encode(color), 1.0);
 }

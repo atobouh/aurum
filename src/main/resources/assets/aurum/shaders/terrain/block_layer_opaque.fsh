@@ -10,7 +10,7 @@ uniform sampler2D u_BlockTex;
 #import <aurum:include/terrain_uniforms.glsl>
 #import <aurum:include/tonemap.glsl>
 #import <aurum:include/shadow.glsl>
-#import <aurum:include/sky_lut.glsl>
+#import <aurum:include/sky_model.glsl>
 #import <aurum:include/pbr.glsl>
 #import <aurum:include/voxel_light.glsl>
 #import <aurum:include/cloud_shadow.glsl>

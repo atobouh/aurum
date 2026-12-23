@@ -1,3 +1,12 @@
+# 0.10.0 in-game check
+
+1. FPS at 11 and at 23 chunks, High, compared with 0.9.0 (60 and 30 before). This is the main open risk.
+2. Noon, golden hour with the sun behind you, sunset, night, rain.
+3. Water from shore, a cave with torches, underwater, the Nether.
+4. With your resource pack: PBR setting on.
+
+Automated captures: `python3 tools/rig/rig.py world`, `start`, `scene <names> --out DIR`, `stop`.
+
 # Shared lighting alpha — 0.6.2-alpha.1
 
 The current implementation and limits are documented in [the implementation notes](research/LIGHTING_IMPLEMENTATION_062_ALPHA1.md), [the illustrated HTML review](reports/aurum-0.6.2-alpha.1-lighting-review.html), and [the evidence JSON](research/lighting-062-alpha1-evidence.json). Stable 0.6.1 remains separately available.

@@ -46,6 +46,10 @@ public final class ShaderProgram {
         org.lwjgl.opengl.GL20C.glUniform4f(this.uniform(name), x, y, z, w);
     }
 
+    public void set4fv(String name, float[] values) {
+        org.lwjgl.opengl.GL20C.glUniform4fv(this.uniform(name), values);
+    }
+
     private final float[] matrixScratch = new float[16];
 
     public void setMatrix(String name, org.joml.Matrix4f m) {

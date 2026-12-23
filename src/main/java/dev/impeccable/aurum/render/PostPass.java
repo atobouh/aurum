@@ -6,7 +6,6 @@ import dev.impeccable.aurum.config.AurumConfig;
 import dev.impeccable.aurum.director.Atmosphere;
 import dev.impeccable.aurum.director.FogDirector;
 import dev.impeccable.aurum.render.terrain.TerrainUniforms;
-import dev.impeccable.aurum.sky.SkyState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import org.joml.Matrix4f;
@@ -71,6 +70,25 @@ public final class PostPass {
 
     private static boolean enabled() {
         return Pipeline.isActive() && MinecraftClient.getInstance().world != null && ShaderManager.get("post/composite") != null;
+    }
+
+    private static int hdrTex, hdrWidth, hdrHeight;
+
+    /**
+     * The world is drawn in high dynamic range, so Minecraft's own framebuffer gets a float colour texture. The
+     * texture keeps its name and size; only its storage changes, so every attachment and draw stays valid.
+     */
+    public static void ensureHdr(Framebuffer main) {
+        if (!enabled()) return;
+        int tex = main.getColorAttachment();
+        if (tex == hdrTex && main.textureWidth == hdrWidth && main.textureHeight == hdrHeight) return;
+        GlStateManager._bindTexture(tex);
+        GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_RGBA16F, main.textureWidth, main.textureHeight, 0,
+                GL11C.GL_RGBA, GL11C.GL_FLOAT, (java.nio.ByteBuffer) null);
+        GlStateManager._bindTexture(0);
+        hdrTex = tex;
+        hdrWidth = main.textureWidth;
+        hdrHeight = main.textureHeight;
     }
 
     /** Called right before renderHand: give the hand its own depth buffer. */
@@ -139,14 +157,7 @@ public final class PostPass {
         comp.set1i("u_Scene", UNIT_A);
         comp.set1i("u_LightingDebug", dev.impeccable.aurum.debug.LightingDebug.mode());
         comp.set1i("u_Depth", UNIT_B);
-        // Reuse the existing before-translucent copy to identify far transparent surfaces. No extra buffer.
-        comp.set1i("u_BeforeTranslucentDepth", 0);
-        GlUtil.bindTexture(0, WaterPass.captured ? WaterPass.depthTexture() : AurumTextures.clear());
         comp.set1i("u_HandDepth", UNIT_C);
-        comp.set1i("u_SkyLut", 10);
-        comp.set1f("u_SkyGrade", dev.impeccable.aurum.director.Atmosphere.skyGrade());
-        comp.set4f("u_SkyAppearance", Atmosphere.skyAppearance[0], Atmosphere.skyAppearance[1], 0f, 0f);
-        comp.set4f("u_SkyTone", dev.impeccable.aurum.director.Atmosphere.skyTone[0], dev.impeccable.aurum.director.Atmosphere.skyTone[1], dev.impeccable.aurum.director.Atmosphere.golden, 0f);
         // GlStateManager tracks only 12 units; 1-5 are free here (vanilla and terrain rebind theirs before drawing).
         comp.set1i("u_Clouds", 11);
         comp.set1i("u_Rays", 3);
@@ -167,36 +178,23 @@ public final class PostPass {
         comp.setMatrix("u_InvView", invView);
         float[] sun = Atmosphere.sunDir;
         comp.set3f("u_SunDir", sun[0], sun[1], sun[2]);
-        dev.impeccable.aurum.sky.SkyLut glut = SkyState.current();
-        if (glut != null) comp.set4f("u_SunGlow", glut.sunGlow[0], glut.sunGlow[1], glut.sunGlow[2], Atmosphere.golden);
-        float cameraHeight = (float) Math.max(-8.0, MinecraftClient.getInstance().gameRenderer.getCamera().getPos().y - 63.0);
-        comp.set4f("u_Fog", FogDirector.distanceDensity, FogDirector.heightDensity, 0.07f, cameraHeight);
+        comp.set4fv("u_Sky[0]", Atmosphere.sky);
+        // Lit air: a little by day, a lot when the sun is low.
+        float shaft = 0.035f + 0.11f * Atmosphere.golden;
+        comp.set3f("u_ShaftColor", Atmosphere.lightColor[0] * shaft, Atmosphere.lightColor[1] * shaft,
+                Atmosphere.lightColor[2] * shaft);
         float far = MinecraftClient.getInstance().gameRenderer.getViewDistance();
-        float bounceFog = 0f; // Camera-screen tint is not a lighting source.
-        // Whole-section visibility and asynchronously arriving chunks make the nominal outer radius
-        // unreliable for a clean ocean horizon. Keep the clear foreground, then finish a broad fade
-        // inside that boundary; this also avoids preserving a clipped reflection at the last section.
-        float edgeEnd = far * 0.66f;
-        comp.set4f("u_Fog2", FogDirector.cave, edgeEnd * 0.78f, edgeEnd, bounceFog);
-        // Opaque trees/blocks keep the original range and contrast. Only far transparent surfaces need
-        // the broader boundary fade; query the copy only beyond its clear zone in the shader.
-        comp.set4f("u_SurfaceEdge", WaterPass.captured ? 1f : 0f, far * 0.80f, far * 0.98f, 0f);
-        comp.set3f("u_FogLight", Atmosphere.lightColor[0], Atmosphere.lightColor[1], Atmosphere.lightColor[2]);
-        float fa = Atmosphere.cloudAmbientScale;
-        comp.set3f("u_FogAmbient", Atmosphere.skyAmbient[0] * fa, Atmosphere.skyAmbient[1] * fa, Atmosphere.skyAmbient[2] * fa);
-        comp.set4f("u_Fog3", FogDirector.clearZone, 0.88f, 0.30f, c.fogEnabled ? c.distanceHaze / 100f * 0.0026f : 0f);
-        boolean fog = aurumWorld && c.fogEnabled && SkyState.current() != null;
-        boolean edge = aurumWorld && c.edgeFade && SkyState.current() != null;
-        comp.set4f("u_Flags", fog ? 1f : 0f, edge ? 1f : 0f, handValid ? 1f : 0f, 1f);
-        comp.set4f("u_Grade2", c.sunsetIntensity / 100f, 0f, 0f, 0f);
-        comp.set4f("u_Grade", c.saturation / 100f, c.vibrance / 100f, c.contrast / 100f,
-                c.sharpnessEnabled ? c.sharpness / 100f : 0f);
-        comp.set4f("u_ToneParams", c.tonemap.ordinal(), Atmosphere.exposure, 0f, 0f);
-        comp.set3f("u_WhiteBalance", Atmosphere.whiteBalance[0], Atmosphere.whiteBalance[1], Atmosphere.whiteBalance[2]);
+        comp.set4f("u_Fog", FogDirector.distanceDensity, FogDirector.clearZone, far, FogDirector.cave);
+        boolean fog = aurumWorld && c.fogEnabled && Atmosphere.ready;
+        boolean edge = aurumWorld && c.edgeFade && Atmosphere.ready;
+        comp.set4f("u_Flags", fog ? 1f : 0f, edge ? 1f : 0f, handValid ? 1f : 0f, aurumWorld ? 1f : 0f);
+        comp.set4f("u_Sharpen", 0f, 0f, 0f, c.sharpnessEnabled ? c.sharpness / 100f : 0f);
+        comp.set4f("u_Tone", c.tonemap.ordinal(), Atmosphere.exposure, c.contrast / 100f, c.vibrance / 100f);
+        float warm = c.temperature / 50f;
+        comp.set4f("u_Balance", 1f + 0.12f * warm, 1f + 0.02f * warm, 1f - 0.14f * warm, c.saturation / 100f);
         GlUtil.bindTexture(UNIT_A, sceneTex);
         GlUtil.bindTexture(UNIT_B, main.getDepthAttachment());
         GlUtil.bindTexture(UNIT_C, handDepthTex);
-        GlUtil.bindTexture(10, SkyState.texture());
         int clear = AurumTextures.clear();
         GlUtil.bindTexture(11, SkyExtras.cloudsDrawn ? SkyExtras.cloudTexture() : clear);
         GlUtil.bindTexture(3, SkyExtras.raysDrawn ? SkyExtras.raysTexture() : clear);
@@ -231,7 +229,7 @@ public final class PostPass {
         height = main.textureHeight;
 
         // Linear so the bloom prefilter can average 2x2 pixels per tap; full-resolution reads hit texel centres.
-        sceneTex = GlUtil.createTexture(GL11C.GL_RGBA8, width, height, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR);
+        sceneTex = GlUtil.createTexture(GL30C.GL_RGBA16F, width, height, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_LINEAR);
         sceneFbo = fbo(sceneTex);
 
         // Hand depth matches the main depth format (some mods enable a stencil buffer).

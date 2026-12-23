@@ -24,7 +24,7 @@ public final class AurumConfig {
 
     private static AurumConfig instance = new AurumConfig();
 
-    public int configVersion = 15;
+    public int configVersion = 16;
     public Preset preset = Preset.LOW;
     /** Master switch: off shows plain vanilla (Sodium) visuals, with no Aurum cost. */
     public boolean enabled = true;
@@ -123,15 +123,15 @@ public final class AurumConfig {
     public int pomDistance = 16;
 
     // Colour grade
-    public Tonemap tonemap = Tonemap.PHOTON;
+    public Tonemap tonemap = Tonemap.GOLD;
     public int whiteBalance = 100;
-    public int exposure = 110;
+    public int exposure = 100;
     public int saturation = 100;
-    public int vibrance = 100;
+    public int vibrance = 114;
     public int contrast = 100;
     public LookPreset look = LookPreset.AURUM;
     /** -50 cool .. +50 warm. */
-    public int temperature = 12;
+    public int temperature = 0;
     /** -50 cool shade .. +50 warm shade. */
     public int shadeWarmth = 0;
     public int skySaturation = 70;
@@ -186,7 +186,7 @@ public final class AurumConfig {
     /** Clamps values a hand-edited file could break, and fills enums Gson left null. */
     private AurumConfig sanitized() {
         if (preset == null) preset = Preset.LOW;
-        if (tonemap == null) tonemap = Tonemap.FILMIC;
+        if (tonemap == null) tonemap = Tonemap.GOLD;
         if (cloudStyle == null) cloudStyle = CloudStyle.BLOCKY;
         if (sunShape == null) sunShape = SunShape.ROUND;
         if (look == null) look = LookPreset.AURUM;
@@ -244,7 +244,7 @@ public final class AurumConfig {
             // Upgrade only the untouched Aurum grade. Keep custom and style-preset colours exactly as chosen.
             if (look == LookPreset.AURUM && saturation == 92 && vibrance == 105 && contrast == 100) {
                 saturation = 100;
-                vibrance = 108;
+                vibrance = 114;
                 contrast = 105;
             }
             configVersion = 9;
@@ -284,7 +284,7 @@ public final class AurumConfig {
         }
         if (configVersion < 14) {
             // 0.8.8: Photon's tone curve, neutral grade on top (the old desaturating grade washed the image out).
-            if (tonemap == Tonemap.FILMIC) tonemap = Tonemap.PHOTON;
+            
             if (look == LookPreset.AURUM) {
                 if (saturation == 88) saturation = 100;
                 if (contrast == 110) contrast = 100;
@@ -295,6 +295,24 @@ public final class AurumConfig {
             // 0.9.0: Photon-style soft cumulus is the default cloud look (user: "skip the blocky, go full Photon").
             cloudStyle = CloudStyle.SOFT;
             configVersion = 15;
+        }
+        if (configVersion < 16) {
+            // 0.10.0: one curve at the end of the pipeline and a new light palette. Earlier grade values were tuned
+            // against the old pipeline, so every colour control returns to neutral.
+            tonemap = Tonemap.GOLD;
+            look = LookPreset.AURUM;
+            exposure = 100;
+            saturation = 100;
+            vibrance = 114;
+            contrast = 100;
+            temperature = 0;
+            shadeWarmth = 0;
+            sunStrength = 100;
+            ambientStrength = 100;
+            fogStrength = 100;
+            bloomStrength = 100;
+            sunsetIntensity = 100;
+            configVersion = 16;
         }
         skyClarity = clamp(skyClarity, 0, 100);
         skyTemperature = clamp(skyTemperature, -50, 50);

@@ -2,90 +2,42 @@
 
 #include "common.glsl"
 #import <aurum:include/tonemap.glsl>
-#import <aurum:include/sky_lut.glsl>
+#import <aurum:include/display.glsl>
+#import <aurum:include/sky_model.glsl>
 
-// The one extra full-screen pass (spec rule 1): fog, edge fade, bounce tint, clouds, god rays, bloom, lens flare
-// and colour grade together. Clouds, rays and bloom arrive pre-computed at reduced resolution.
-// Runs after the hand is drawn; the hand has its own depth texture so it never gets fogged.
+// The one composite pass (spec rule 1). It gathers everything in linear light (contact shadows, distance fog,
+// light shafts, clouds, bloom, flare) and then applies the single tone curve. Clouds, rays, bloom, shafts and
+// contact shadows arrive pre-computed at reduced resolution. Runs after the hand is drawn; the hand has its own
+// depth texture so it is never fogged.
 
 uniform int u_LightingDebug;
-uniform sampler2D u_Scene;
+uniform sampler2D u_Scene;       // gamma-encoded high dynamic range
 uniform sampler2D u_Depth;
-uniform sampler2D u_BeforeTranslucentDepth;
-uniform vec4 u_SurfaceEdge; // x valid copied depth, yz original opaque edge fade
 uniform sampler2D u_HandDepth;
-uniform sampler2D u_Clouds;   // half resolution, premultiplied
-uniform sampler2D u_Rays;     // quarter resolution, open sky along the line to the sun
-uniform sampler2D u_Bloom;    // quarter resolution
-uniform sampler2D u_Flare;    // 1x1, visible share of the sun disc
-uniform sampler2D u_Volumetric; // one-third resolution: r sunlit share of the air, g distance covered / range
-uniform sampler2D u_Ao;     // half resolution: r ambient occlusion, g distance / range
-uniform vec4 u_AoParams;    // x strength, y range (blocks)
-uniform vec4 u_Volumetric2;    // x range (blocks), y enclosed (0 open sky .. 1 cave or room), z haze (0..1)
+uniform sampler2D u_Clouds;      // half resolution, premultiplied, same encoding as the scene
+uniform sampler2D u_Rays;        // quarter resolution, open sky along the line to the sun
+uniform sampler2D u_Bloom;       // quarter resolution, linear
+uniform sampler2D u_Flare;       // 1x1, visible share of the sun disc
+uniform sampler2D u_Volumetric;  // one-third resolution: r sunlit share of the air, g distance covered / range
+uniform sampler2D u_Ao;          // half resolution: r ambient occlusion, g distance / range
+uniform vec4 u_AoParams;         // x strength, y range (blocks)
+uniform vec4 u_Volumetric2;      // x range (blocks), y enclosed (0 open sky .. 1 cave or room), z haze (0..1)
 
 uniform mat4 u_InvProj;
-uniform mat4 u_InvView;     // rotation only, view -> world
+uniform mat4 u_InvView;          // rotation only, view -> world
 uniform vec3 u_SunDir;
-uniform vec4 u_SunGlow;     // rgb warm scattered sunlight, a = golden-hour amount
-uniform vec4 u_Fog;         // x distance density, y height density, z height falloff, w camera height above sea level
-uniform vec3 u_FogLight;    // sun/moon light colour (linear HDR), for the Photon air fog
-uniform vec3 u_FogAmbient;  // sky light colour (linear HDR)
-uniform vec4 u_Fog3;        // x clear zone (blocks), y most the fog may cover, z fog desaturation, w aerial haze density
-uniform vec4 u_Fog2;        // x cave amount, y edge fade start, z edge fade end, w bounce tint amount
-uniform vec4 u_PixelLight; // x crisp light reconstruction, y world grid (used by the producer)
-uniform vec4 u_Flags;       // x fog on, y edge fade on, z hand depth valid, w grade on
-uniform vec4 u_Grade;       // x saturation, y vibrance, z contrast, w detail sharpening
-uniform vec4 u_Grade2;      // x golden-hour grade strength
-uniform vec4 u_CloudSlab;   // x cloud volume bottom, y top, z high layer height (relative to camera),
-                            // w 0 off, 1 on, 2 on + sharpen edges, 3 on + smooth
-uniform vec4 u_SunScreen;   // xy sun position (uv), z width / height, w sun in front of the camera (0..1)
-uniform vec4 u_Extras;      // x god rays, y bloom, z flare, w volumetric light strength
+uniform vec3 u_ShaftColor;       // light the sun or moon adds to lit air
+uniform vec4 u_Fog;              // x density per block, y clear zone, z render distance, w cave amount
+uniform vec4 u_PixelLight;       // x crisp light reconstruction, y world grid (used by the producer)
+uniform vec4 u_Flags;            // x fog on, y edge fade on, z hand depth valid, w Aurum world
+uniform vec4 u_Sharpen;          // w detail sharpening
+uniform vec4 u_CloudSlab;        // x cloud volume bottom, y top, z high layer height (relative to camera),
+                                 // w 0 off, 1 on, 2 on + sharpen edges, 3 on + smooth
+uniform vec4 u_SunScreen;        // xy sun position (uv), z width / height, w sun in front of the camera (0..1)
+uniform vec4 u_Extras;           // x god rays, y bloom, z flare, w volumetric light strength
 
 in vec2 v_Uv;
 out vec4 fragColor;
-
-// Oklab (Björn Ottosson, public domain): perceptual space where scaling chroma never shifts hue.
-vec3 toOklab(vec3 c) {
-    vec3 lms = mat3(0.4122214708, 0.2119034982, 0.0883024619,
-                    0.5363325363, 0.6806995451, 0.2817188376,
-                    0.0514459929, 0.1073969566, 0.6299787005) * c;
-    lms = pow(max(lms, vec3(0.0)), vec3(1.0 / 3.0));
-    return mat3(0.2104542553, 1.9779984951, 0.0259040371,
-                0.7936177850, -2.4285922050, 0.7827717662,
-                -0.0040720468, 0.4505937099, -0.8086757660) * lms;
-}
-
-vec3 fromOklab(vec3 lab) {
-    vec3 lms = mat3(1.0, 1.0, 1.0,
-                    0.3963377774, -0.1055613458, -0.0894841775,
-                    0.2158037573, -0.0638541728, -1.2914855480) * lab;
-    lms = lms * lms * lms;
-    return mat3(4.0767416621, -1.2684380046, -0.0041960863,
-                -3.3077115913, 2.6097574011, -0.7034186147,
-                0.2309699292, -0.3413193965, 1.7076147010) * lms;
-}
-
-vec3 grade(vec3 c) {
-    vec3 lab = toOklab(pow(saturate(c), vec3(2.2)));
-    float chroma = length(lab.yz);
-    // Vibrance lifts muted colours more than ones that are already strong, so nothing turns neon.
-    float vib = 1.0 + (u_Grade.y - 1.0) * (1.0 - smoothstep(0.02, 0.16, chroma));
-    lab.yz *= u_Grade.x * vib;
-    // Contrast as a gentle S on perceptual lightness around the middle.
-    float l = saturate(lab.x);
-    lab.x = mix(l, l * l * (3.0 - 2.0 * l), u_Grade.z - 1.0);
-    // Golden-hour grade (0.7.9, the film look of Photon's sunsets): the whole frame warms toward orange-gold,
-    // colours deepen and shadows sink into silhouettes, instead of a thin orange band over a grey-blue world.
-    float g = u_SunGlow.a * u_Grade2.x;
-    if (g > 0.0) {
-        // 0.9.0: gentler - the Photon curve already saturates (was +30 % chroma and a strong orange shift).
-        lab.yz *= 1.0 + 0.08 * g;
-        lab.yz += vec2(0.010, 0.018) * g * smoothstep(0.15, 0.75, lab.x);
-        float l2 = saturate(lab.x);
-        lab.x = mix(l2, l2 * l2 * (3.0 - 2.0 * l2), 0.35 * g);
-    }
-    return pow(saturate(fromOklab(lab)), vec3(1.0 / 2.2));
-}
 
 // Four neighbouring scene reads, fused into this composite. Use the original scene's luminance detail,
 // not sharpened bloom/fog/rays, and preserve chromaticity when applying it to the composed image.
@@ -101,7 +53,7 @@ vec3 sharpenDetail(vec3 composed, vec3 original, vec2 uv) {
     float contrast = hi - lo;
     // Reject nearly flat/noisy areas and damp high-contrast silhouettes to avoid ringing and crawling edges.
     float adapt = smoothstep(0.008, 0.045, contrast) * (1.0 - smoothstep(0.22, 0.6, contrast));
-    float detail = (y - dot(n, vec4(0.25))) * 0.85 * u_Grade.w * adapt;
+    float detail = (y - dot(n, vec4(0.25))) * 0.85 * u_Sharpen.w * adapt;
     detail = clamp(detail, -min(0.035, contrast * 0.15), min(0.035, contrast * 0.15));
     float cy = max(luminance(composed), 1e-4);
     return saturate(composed * max((cy + detail) / cy, 0.0));
@@ -173,19 +125,6 @@ float contactShadow(vec2 uv, float dist) {
     return sum / wsum;
 }
 
-// Forward scattering, normalized around a broad aerosol lobe. This is shared by fog and shadow-map shafts
-// so they describe one volume of air rather than independent overlays with different colour and falloff.
-float hgPhase(float mu, float g) {
-    float gg = g * g;
-    return 0.0795775 * (1.0 - gg) / pow(max(1.0 + gg - 2.0 * g * mu, 1e-4), 1.5);
-}
-
-float airPhase(float cosTheta) {
-    const float g = 0.65;
-    float d = max(1.0 + g * g - 2.0 * g * cosTheta, 0.02);
-    return 0.08 + 0.22 * (1.0 - g * g) / (d * sqrt(d));
-}
-
 float lightRayMask(vec2 uv) {
     if (u_PixelLight.x > 0.5) {
         ivec2 size = textureSize(u_Rays, 0);
@@ -219,11 +158,9 @@ vec3 flare(vec2 uv, float vis) {
 }
 
 void main() {
-    vec3 scene = texture(u_Scene, v_Uv).rgb;
-    // Preserve contribution views: no fog, AO, grade, bloom, rays or sharpening over diagnostic colours.
-    if (u_LightingDebug > 0) { fragColor = vec4(scene, 1.0); return; }
-    vec3 original = scene;
-    bool cloudCovered = false;
+    vec3 stored = texture(u_Scene, v_Uv).rgb;
+    // Diagnostic views, and places Aurum does not light (other dimensions, underwater), pass through untouched.
+    if (u_LightingDebug > 0 || u_Flags.w < 0.5) { fragColor = vec4(stored, 1.0); return; }
     float depth = texture(u_Depth, v_Uv).r;
     bool hand = u_Flags.z > 0.5 && texture(u_HandDepth, v_Uv).r < 1.0;
 
@@ -231,159 +168,62 @@ void main() {
     vec3 view = vp.xyz / vp.w;
     float dist = depth < 1.0 ? length(view) : 1e9;
     vec3 dir = mat3(u_InvView) * normalize(view);
-    // Sunlit share of the air in front of this pixel (volumetric light), shared by the fog and the beams.
-    vec2 vl = u_Extras.w > 0.0 && depth < 1.0 && !hand ? volumetricLit(v_Uv, dist) : vec2(1.0, 0.0);
+    vec3 color = aurum_decode(stored);
 
-    if (depth < 1.0 && !hand && u_AoParams.x > 0.0 && dist < u_AoParams.y) {
-        // Darken where surfaces meet and under cover, before the haze goes over it.
-        scene *= mix(1.0, contactShadow(v_Uv, dist), u_AoParams.x);
-    }
+    if (depth < 1.0 && !hand) {
+        // Contact shadows: darken where surfaces meet and under cover, before the air goes over them.
+        if (u_AoParams.x > 0.0 && dist < u_AoParams.y) color *= mix(1.0, contactShadow(v_Uv, dist), u_AoParams.x);
 
-    if (depth < 1.0 && !hand && (u_Flags.x > 0.5 || u_Flags.y > 0.5 || u_Extras.w > 0.0)) {
-        // One sky lookup serves both the fog colour and the edge fade.
-        vec3 sky = aurum_tonemap(aurum_skyRadiance(dir, u_SunDir));
-
-        if (u_Flags.x > 0.5 || u_Extras.w > 0.0) {
-            // Exponential distance fog (Quilez) plus exact height fog for valleys (analytic integral). Fog starts
-            // after a clear zone, as in the references (Complementary, Bliss): nearby terrain keeps its full
-            // contrast and colour, the haze lives in the distance (0.3.3 fogged a fence 30 blocks away by ~40%).
-            float fogDist = max(dist - u_Fog3.x, 0.0);
-            float fd = 1.0 - exp(-fogDist * u_Fog.x);
-            float b = u_Fog.z;
-            float ry = dir.y * dist;
-            float hInt = abs(ry) > 1e-3 ? (1.0 - exp(-ry * b)) / (dir.y * b) : dist;
-            hInt *= fogDist / max(dist, 1e-3);
-            float fh = 1.0 - exp(-u_Fog.y * exp(-u_Fog.w * b) * max(hInt, 0.0));
-            // Never a solid wall: distant shapes still read through the haze (caves excepted).
-            float f = (1.0 - (1.0 - fd) * (1.0 - fh)) * mix(u_Fog3.y, 1.0, u_Fog2.x);
-            if (u_Flags.x < 0.5) f = 0.0;
-            // The same air supplies fog and shafts. A clear foreground stays transparent; under cover the
-            // shorter path can still reveal a beam from an opening. Taking the larger opacity avoids counting
-            // the same scattering medium twice.
-            float airDensity = 0.00020 + 0.0009 * u_Volumetric2.z;
-            float airRange = vl.g * u_Volumetric2.x;
-            // Being under a tree must not turn the entire distant forest into dense indoor haze.
-            float opticalDepth = airRange * airDensity
-                    + 0.0045 * u_Volumetric2.y * 32.0 * (1.0 - exp(-airRange * 0.03125));
-            float beamOpacity = 1.0 - exp(-opticalDepth * u_Extras.w);
-            float atmosphereFog = f;
-            f = max(f, beamOpacity);
-            if (f > 0.002) {
-                // Fog takes the sky's colour in that direction, so it is warmer toward the sun at golden hour.
-                // Haze lit by the sun: looking toward a low sun, the air itself glows gold (Mie forward scattering).
-                float toSun = dot(dir, u_SunDir);
-                vec3 inscatter = u_SunGlow.rgb * airPhase(toSun) * (0.15 + 0.85 * u_SunGlow.a);
-                // Haze in shadow does not glow: with volumetric light on, shadowed lanes of air stay darker.
-                if (u_Extras.w > 0.0) inscatter *= vl.r * mix(1.0, 2.0, u_Volumetric2.y);
-                // The haze itself is near-neutral (the sky's pinks would turn it into a flat pink soup); its warmth
-                // comes from the sunlight scattered toward the sun.
-                vec3 fogRad = aurum_fogRadiance(dir, u_SunDir);
-                fogRad = mix(fogRad, vec3(luminance(fogRad)), u_Fog3.z);
-                // Cover removes ambient skylight, while a sunlit opening can still illuminate the air.
-                // Darkening the entire fog source here would also erase the beam inside a cave or room.
-                fogRad *= mix(1.0, 0.002, max(u_Fog2.x, u_Volumetric2.y));
-                // Extra shaft opacity carries sunlight; do not also inject a sky-coloured ambient veil.
-                fogRad *= min(atmosphereFog / max(f, 0.0001), 1.0);
-                vec3 fogColor = aurum_tonemap(fogRad + inscatter);
-                // The scene is already display-mapped for vanilla compatibility. Compose air in display-linear
-                // light; blending gamma values raised shadows and erased colour before the final grade.
-                scene = pow(mix(pow(max(scene, vec3(0.0)), vec3(2.2)),
-                                pow(max(fogColor, vec3(0.0)), vec3(2.2)), saturate(f)), vec3(1.0 / 2.2));
-            }
-        }
-
-        if (u_Extras.w > 0.0 && u_Flags.x > 0.5) {
-            // Light shafts (0.8.5). Sunlit air along the view adds the sun's forward-scattered light: beams between
-            // trees and through gaps, a luminous glow toward the sun, nothing at all in shadowed air. Added as light
-            // (in-scattering), never mixed in as grey air, so it cannot veil the scene (0.8.3's lesson).
-            float sunlitLen = vl.r * vl.g * u_Volumetric2.x;
-            float toSunB = dot(dir, u_SunDir);
-            vec3 beamCol = pow(max(aurum_tonemap(u_SunGlow.rgb * airPhase(toSunB) * 1.6), vec3(0.0)), vec3(2.2));
-            float amount = (1.0 - exp(-sunlitLen * 0.0022 * u_Extras.w)) * (1.0 - u_Fog2.x);
-            vec3 sl = pow(max(scene, vec3(0.0)), vec3(2.2));
-            scene = pow(sl + beamCol * amount * (1.0 - sl), vec3(1.0 / 2.2));
-        }
-
-        if (u_Fog3.w > 0.0) {
-            // Air fog after Photon (Photon Shaders by SixthSurge, include/fog/overworld/analytic.glsl and
-            // include/weather/fog.glsl; licence in assets/aurum/licenses). Two analytic height-falloff media:
-            // Rayleigh (blue-tinted, thin, 30-block half-life above sea+30) is always there and only cools the far
-            // distance; Mie (white, 7-block half-life above sea+7) is almost absent at noon and thick at sunrise
-            // and sunset - crisp days, misty golden mornings. The scene is attenuated and the scattered light added,
-            // never blended toward grey. u_Fog3.w scales both (Distance haze setting).
-            float strength = u_Fog3.w / 0.0026;
-            vec2 halfLife = vec2(30.0, 7.0);
-            vec2 start = vec2(30.0, 7.0);
-            vec2 mulH = -1.0 / halfLife;
-            vec2 a = u_Fog.w * mulH - mulH * start;
-            float rayLen = dist;
-            float dy = abs(dir.y) > 1e-4 ? dir.y : 1e-4;
-            vec2 airmass = clamp((exp2(rayLen * dy * mulH + a) - exp2(a)) / (log(2.0) * mulH * dy), 0.0, rayLen) * 0.5 * strength;
-            vec3 rayleighCoeff = 0.0005 * vec3(0.31, 0.67, 1.0);
-            float mieCoeff = mix(0.0001, 0.006, u_SunGlow.a) * (1.0 - u_Fog2.x);
-            vec3 od = rayleighCoeff * airmass.x + mieCoeff * airmass.y;
-            vec3 trans = exp(-od);
-            vec3 integ = (1.0 - trans) / max(od, vec3(1e-6));
-            vec3 rayS = integ * airmass.x * rayleighCoeff;
-            vec3 mieS = integ * airmass.y * mieCoeff * 0.9;
-            float LoV = dot(dir, u_SunDir);
-            const float ISO = 0.0795775;
-            vec3 scat = 2.0 * (rayS + mieS) * ISO * u_FogAmbient;
-            float amt = 1.0, aniso = 1.0;
-            float sunShadow = u_Extras.w > 0.0 ? vl.r : 1.0;
-            for (int i = 0; i < 4; i++) {
-                float ph = 0.7 * hgPhase(LoV, 0.5 * aniso) + 0.3 * hgPhase(LoV, -0.2 * aniso);
-                scat += amt * (rayS * ISO + mieS * ph) * u_FogLight * sunShadow;
-                amt *= 0.5; aniso *= 0.7;
-            }
-            scat *= 1.0 - u_Fog2.x;
-            vec3 sl = pow(max(scene, vec3(0.0)), vec3(2.2));
-            vec3 add = pow(max(aurum_tonemap(scat), vec3(0.0)), vec3(2.2));
-            scene = pow(sl * trans + add, vec3(1.0 / 2.2));
-        }
-
+        // Distance fog: land dissolves into the sky behind it, so there is depth near the horizon and no seam at
+        // the render distance. Nearby terrain stays untouched.
+        float horizontal = length(dir.xz) * dist;
+        float fog = u_Flags.x > 0.5 ? 1.0 - exp(-max(dist - u_Fog.y, 0.0) * u_Fog.x) : 0.0;
         if (u_Flags.y > 0.5) {
-            // Hide the render-distance edge by fading into the sky behind it. Chunks load in a cylinder
-            // around the player, so the edge is measured horizontally (vanilla's terrain fog does the same).
-            float horizontal = length(dir.xz) * dist;
-            vec2 edgeRange = u_SurfaceEdge.yz;
-            if (u_SurfaceEdge.x > 0.5 && horizontal > u_Fog2.y
-                    && depth < texture(u_BeforeTranslucentDepth, v_Uv).r - 1e-7) {
-                // Water (or another nearer transparent surface) lies in front of the copied opaque scene.
-                // Keep the stronger horizon fade off opaque foliage and blocks.
-                edgeRange = u_Fog2.yz;
-            }
-            float edge = smoothstep(edgeRange.x, edgeRange.y, horizontal);
-            scene = mix(scene, sky, edge);
+            float edge = smoothstep(u_Fog.z * 0.62, u_Fog.z * 0.97, horizontal);
+            fog = 1.0 - (1.0 - fog) * (1.0 - edge * edge);
+        }
+        if (fog > 0.001) {
+            vec3 air = aurum_fogRadiance(dir, u_SunDir);
+            air = mix(air, vec3(0.0015), u_Fog.w); // caves: darkness, not sky
+            color = mix(color, air, fog);
+        }
+
+        // Light shafts: sunlit air along the view glows, shadowed air does not (shadow-map march).
+        if (u_Extras.w > 0.0) {
+            vec2 vl = volumetricLit(v_Uv, dist);
+            float lit = vl.r * vl.g * u_Volumetric2.x;
+            float mu = dot(dir, u_SunDir);
+            float g = 0.62;
+            float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * mu, 0.05), 1.5);
+            color += u_ShaftColor * phase * (1.0 - exp(-lit * 0.0035)) * u_Extras.w;
         }
     }
 
+    bool cloudCovered = false;
     if (!hand) {
         // Clouds go over whatever the ray meets after reaching a cloud layer (sky, or terrain seen from above).
         if (u_CloudSlab.w > 0.5 && dist > cloudEntry(dir) + 0.25) {
             vec4 cl = texture(u_Clouds, v_Uv);
             if (u_CloudSlab.w > 2.5) {
                 // Soft clouds: four extra bilinear taps (a 4x4 texel tent) smooth out the ray-march jitter.
-                vec2 h = 1.0 / vec2(textureSize(u_Clouds, 0));
-                cl = cl * 0.36 + (texture(u_Clouds, v_Uv + vec2(h.x, h.y) * 0.75) + texture(u_Clouds, v_Uv + vec2(-h.x, h.y) * 0.75)
-                     + texture(u_Clouds, v_Uv + vec2(h.x, -h.y) * 0.75) + texture(u_Clouds, v_Uv - h * 0.75)) * 0.16;
+                vec2 h = 0.75 / vec2(textureSize(u_Clouds, 0));
+                cl = cl * 0.36 + (texture(u_Clouds, v_Uv + h) + texture(u_Clouds, v_Uv + vec2(-h.x, h.y))
+                     + texture(u_Clouds, v_Uv + vec2(h.x, -h.y)) + texture(u_Clouds, v_Uv - h)) * 0.16;
             } else if (u_CloudSlab.w > 1.5 && cl.a > 0.0) {
-                // Half-resolution blocky clouds: bilinear filtering smears a crisp edge over two pixels. Its
-                // coverage is a ramp across the edge, so re-steepening it gives a one-pixel, anti-aliased edge.
+                // Half-resolution blocky clouds: re-steepen the coverage ramp into a one-pixel edge.
                 float a = smoothstep(0.12, 0.88, cl.a);
                 cl = vec4(cl.rgb * (a / cl.a), a);
             }
-            scene = scene * (1.0 - cl.a) + cl.rgb;
-            cloudCovered = cl.a > 0.01;
+            if (cl.a > 0.001) {
+                // The sun disc burns through cloud edges instead of being cut into a crescent.
+                float burn = smoothstep(3.0, 7.0, max(color.r, max(color.g, color.b)));
+                color = mix(color, aurum_decode(cl.rgb / cl.a), min(cl.a, 1.0) * (1.0 - 0.75 * burn));
+                cloudCovered = true;
+            }
         }
-        vec3 hue = u_SunGlow.rgb / max(max(u_SunGlow.r, max(u_SunGlow.g, u_SunGlow.b)), 1e-4);
-        vec3 rayColor = mix(vec3(1.0), hue, 0.65);
-        float toSun = max(dot(dir, u_SunDir), 0.0);
         if (u_Extras.x > 0.0) {
-            // Screen-space shafts over open sky. A radial average of an unobstructed sky is 1 everywhere;
-            // adding that directly drew a wide, blurry wedge instead of beams. Compare neighbouring angular
-            // paths so only actual cloud/terrain gaps produce a shaft. The shadow-map pass handles beams in
-            // front of nearby terrain.
+            // Screen-space shafts through gaps in clouds and terrain. A radial average of open sky is 1
+            // everywhere, so compare neighbouring angular paths: only real gaps make a shaft.
             float rays = lightRayMask(v_Uv);
             float r = length((v_Uv - u_SunScreen.xy) * vec2(u_SunScreen.z, 1.0));
             vec2 tangent = normalize(vec2(-(v_Uv.y - u_SunScreen.y),
@@ -392,31 +232,22 @@ void main() {
             float surround = 0.5 * (lightRayMask(clamp(v_Uv + offset, 0.0, 1.0))
                                   + lightRayMask(clamp(v_Uv - offset, 0.0, 1.0)));
             float shaft = max(rays - surround - 0.015, 0.0);
-            if (u_PixelLight.x > 0.5) shaft = floor(shaft * 32.0 + 0.5) / 32.0;
-            float openSky = (depth >= 1.0 ? 1.0 : 0.0) * (1.0 - texture(u_Clouds, v_Uv).a);
-            // Rays start a little away from the sun: piled up on its face they only blow it out to white.
-            scene += rayColor * pow(shaft, 1.35) * 0.85 * exp(-r * 2.2)
-                   * smoothstep(0.02, 0.14, r) * openSky * u_Extras.x;
+            float openSky = depth >= 1.0 ? 1.0 : 0.0;
+            color += u_ShaftColor * pow(shaft, 1.35) * 4.0 * exp(-r * 2.2) * smoothstep(0.02, 0.14, r)
+                   * openSky * u_Extras.x;
         }
     }
-    if (u_Extras.y > 0.0) {
-        // Photon-style glow: blend a wide blur of the expanded image back in (energy-conserving), then compress.
-        // Bright sky and the sun spread a soft haze of light over what is around them; dark areas stay dark.
-        vec3 b = texture(u_Bloom, v_Uv).rgb * 0.25; // four summed levels
-        float l = max(scene.r, max(scene.g, scene.b));
-        // 0.8.0: 0.7.9 blended 11 % of a 12x-expanded blur and lifted every dark silhouette next to the sky into
-        // milky grey (user screenshots). Now about 3 % of a 5x-expanded blur: a glow around bright areas only.
-        vec3 e = scene * ((1.0 / (1.0 - 0.80 * min(l, 0.999))));
-        e = mix(e, b, saturate(u_Extras.y * 0.12));
-        float le = max(e.r, max(e.g, e.b));
-        scene = e * (1.0 / (1.0 + 0.80 * le));
-    }
+
+    // Glow: a wide blur of the scene mixed back in, so bright things spread soft light around them.
+    if (u_Extras.y > 0.0) color = mix(color, texture(u_Bloom, v_Uv).rgb * 0.25, clamp(u_Extras.y * 0.30, 0.0, 0.5));
     if (u_Extras.z > 0.0) {
         float vis = texelFetch(u_Flare, ivec2(0), 0).r;
-        if (vis > 0.002) scene += flare(v_Uv, vis) * u_Extras.z;
+        if (vis > 0.002) color += flare(v_Uv, vis) * u_Extras.z * 2.0;
     }
 
-    if (u_Flags.w > 0.5) scene = grade(scene);
-    if (u_Grade.w > 0.0 && !hand && !cloudCovered && depth < 1.0) scene = sharpenDetail(scene, original, v_Uv);
-    fragColor = vec4(scene, 1.0);
+    vec3 shown = aurum_display(color);
+    if (u_Sharpen.w > 0.0 && !hand && !cloudCovered && depth < 1.0) shown = sharpenDetail(shown, stored, v_Uv);
+    // One step of dither: smooth sky gradients would otherwise band in 8-bit screenshots and displays.
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    fragColor = vec4(shown + (noise - 0.5) / 255.0, 1.0);
 }

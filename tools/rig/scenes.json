@@ -1,0 +1,86 @@
+{
+ "village_day": {
+  "pose": "392 72 160 0 0",
+  "time": 3000,
+  "weather": "clear",
+  "settle": 4
+ },
+ "lake_day": {
+  "pose": "40 72 -20 90 4",
+  "time": 5000,
+  "weather": "clear",
+  "settle": 4
+ },
+ "forest_day": {
+  "pose": "30 76 20 -90 0",
+  "time": 2000,
+  "weather": "clear",
+  "settle": 4
+ },
+ "coast_morning": {
+  "pose": "-20 74 20 120 0",
+  "time": 500,
+  "weather": "clear",
+  "settle": 4
+ },
+ "hill_gold": {
+  "pose": "400 80 192 90 0",
+  "time": 11600,
+  "weather": "clear",
+  "settle": 4
+ },
+ "lake_sunset": {
+  "pose": "40 72 -20 90 4",
+  "time": 12500,
+  "weather": "clear",
+  "settle": 4
+ },
+ "village_night": {
+  "pose": "392 72 160 0 0",
+  "time": 15000,
+  "weather": "clear",
+  "settle": 4
+ },
+ "swamp_rain": {
+  "pose": "384 68 -360 180 0",
+  "time": 5000,
+  "weather": "rain",
+  "settle": 8
+ },
+ "village_gold": {
+  "pose": "392 72 160 -60 4",
+  "time": 11500,
+  "weather": "clear",
+  "settle": 4
+ },
+ "hill_side_gold": {
+  "pose": "400 80 192 20 8",
+  "time": 11700,
+  "weather": "clear",
+  "settle": 45
+ },
+ "lake_dusk_back": {
+  "pose": "40 76 -20 -80 8",
+  "time": 12300,
+  "weather": "clear",
+  "settle": 4
+ },
+ "meadow_close": {
+  "pose": "392 70 162 30 22",
+  "time": 4000,
+  "weather": "clear",
+  "settle": 4
+ },
+ "sea_sunset": {
+  "pose": "-60 68 20 90 6",
+  "time": 12200,
+  "weather": "clear",
+  "settle": 6
+ },
+ "sea_noonsun": {
+  "pose": "-60 68 20 90 6",
+  "time": 11200,
+  "weather": "clear",
+  "settle": 6
+ }
+}

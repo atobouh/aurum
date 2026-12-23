@@ -27,13 +27,9 @@ public enum OptionCategory {
         return switch (this) {
             case SKY -> new SimpleOption<?>[]{
                     bool("sky_enabled", c.skyEnabled, v -> c.skyEnabled = v),
-                    percent("sky_clarity", 0, 100, () -> c.skyClarity, v -> c.skyClarity = v),
-                    ranged("sky_temperature", -50, 50, "aurum.unit.plain", () -> c.skyTemperature, v -> c.skyTemperature = v),
                     choice("sun_shape", List.of(SunShape.values()), c.sunShape,
                             v -> Text.translatable("aurum.sun_shape." + v.name().toLowerCase()), v -> c.sunShape = v),
                     percent("sunset_intensity", 0, 200, () -> c.sunsetIntensity, v -> c.sunsetIntensity = v),
-                    percent("horizon_warmth", 0, 200, () -> c.horizonWarmth, v -> c.horizonWarmth = v),
-                    percent("rain_desaturation", 0, 100, () -> c.rainDesaturation, v -> c.rainDesaturation = v),
             };
             case LIGHTING -> new SimpleOption<?>[]{
                     bool("lighting_enabled", c.lightingEnabled, v -> c.lightingEnabled = v),
@@ -74,24 +70,17 @@ public enum OptionCategory {
                     ranged("shadow_distance", 2, 8, "aurum.unit.chunks", () -> c.shadowDistance, v -> c.shadowDistance = v),
                     percent("shadow_softness", 0, 200, () -> c.shadowSoftness, v -> c.shadowSoftness = v),
                     bool("entity_shadows", c.entityShadows, v -> c.entityShadows = v),
-                    bool("blob_shadows", c.blobShadows, v -> c.blobShadows = v),
             };
             case FOG -> new SimpleOption<?>[]{
                     bool("fog_enabled", c.fogEnabled, v -> c.fogEnabled = v),
                     percent("fog_strength", 0, 200, () -> c.fogStrength, v -> c.fogStrength = v),
-                    bool("height_fog", c.heightFog, v -> c.heightFog = v),
                     percent("biome_haze", 0, 100, () -> c.biomeHaze, v -> c.biomeHaze = v),
-                    percent("distance_haze", 0, 200, () -> c.distanceHaze, v -> c.distanceHaze = v),
                     bool("edge_fade", c.edgeFade, v -> c.edgeFade = v),
             };
             case WATER -> new SimpleOption<?>[]{
                     bool("water_enabled", c.waterEnabled, v -> c.waterEnabled = v),
                     bool("water_reflections", c.waterReflections, v -> c.waterReflections = v),
                     percent("wave_strength", 0, 200, () -> c.waveStrength, v -> c.waveStrength = v),
-                    bool("vertex_waves", c.vertexWaves, v -> c.vertexWaves = v),
-                    bool("foam", c.foam, v -> c.foam = v),
-                    bool("puddles", c.puddles, v -> c.puddles = v),
-                    percent("ground_reflections", 0, 100, () -> c.groundReflections, v -> c.groundReflections = v),
             };
             case SKY_EXTRAS -> new SimpleOption<?>[]{
                     bool("flare_enabled", c.flareEnabled, v -> c.flareEnabled = v),
@@ -124,15 +113,12 @@ public enum OptionCategory {
                     percent("sharpness", 0, 100, () -> c.sharpness, v -> c.sharpness = v),
                     choice("tonemap", List.of(Tonemap.values()), c.tonemap,
                             v -> Text.translatable("aurum.tonemap." + v.name().toLowerCase()), v -> c.tonemap = v),
-                    percent("white_balance", 0, 100, () -> c.whiteBalance, v -> c.whiteBalance = v),
                     percent("exposure", 50, 200, () -> c.exposure, v -> c.exposure = v),
                     percent("saturation", 0, 200, () -> c.saturation, v -> c.saturation = v),
                     percent("vibrance", 0, 200, () -> c.vibrance, v -> c.vibrance = v),
                     percent("contrast", 50, 150, () -> c.contrast, v -> c.contrast = v),
                     ranged("temperature", -50, 50, "aurum.unit.plain", () -> c.temperature, v -> c.temperature = v),
                     ranged("shade_warmth", -50, 50, "aurum.unit.plain", () -> c.shadeWarmth, v -> c.shadeWarmth = v),
-                    percent("sky_saturation", 50, 160, () -> c.skySaturation, v -> c.skySaturation = v),
-                    ranged("sky_lavender", -50, 50, "aurum.unit.plain", () -> c.skyLavender, v -> c.skyLavender = v),
             };
             case DEBUG -> new SimpleOption<?>[]{
                     bool("show_overlay", c.showOverlay, v -> c.showOverlay = v),
@@ -142,8 +128,8 @@ public enum OptionCategory {
 
     /** Options that belong to the look presets. */
     private static final java.util.Set<String> LOOK_IDS = java.util.Set.of("exposure", "saturation", "vibrance",
-            "contrast", "temperature", "shade_warmth", "sky_saturation", "sky_lavender", "sunset_intensity",
-            "horizon_warmth", "fog_strength", "bloom_strength", "god_ray_strength", "cloud_style", "cloud_coverage",
+            "contrast", "temperature", "shade_warmth", "sunset_intensity",
+            "fog_strength", "bloom_strength", "god_ray_strength", "cloud_style", "cloud_coverage",
             "cloud_shading", "ao_boost");
 
     private static String key(String id) {

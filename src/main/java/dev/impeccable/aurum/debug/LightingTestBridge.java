@@ -3,10 +3,16 @@ package dev.impeccable.aurum.debug;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import dev.impeccable.aurum.config.AurumConfig;
+import dev.impeccable.aurum.render.GpuTimers;
+import dev.impeccable.aurum.render.Pipeline;
+import dev.impeccable.aurum.render.ShaderManager;
+import dev.impeccable.aurum.render.TimerSection;
+import dev.impeccable.aurum.render.terrain.TerrainShaders;
 import dev.impeccable.aurum.render.surface.SurfaceLighting;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.util.ScreenshotRecorder;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,8 +46,32 @@ public final class LightingTestBridge {
                     case "hud hidden" -> {client.options.hudHidden=true;ack(id,"hidden",null);}
                     case "hud visible" -> {client.options.hudHidden=false;ack(id,"visible",null);}
                     case "stop client" -> {ack(id,"stopping",null);client.scheduleStop();}
+                    case "aurumdev shaders" -> {
+                        // Recompiles from build/resources (run processResources first); terrain via a world reload.
+                        AurumConfig.load();
+                        if (!ShaderManager.compileAll()) throw new IllegalStateException("Aurum shader compile failed; see latest.log");
+                        TerrainShaders.decide();
+                        Pipeline.markActive();
+                        client.worldRenderer.reload();
+                        ack(id,TerrainShaders.reason(),null);
+                    }
+                    case "aurumdev status" -> ack(id,"{\"complete\":" + client.worldRenderer.isTerrainRenderComplete()
+                            + ",\"fps\":" + client.getCurrentFps() + "}",null);
+                    case "aurumdev timers" -> {
+                        var out = new StringBuilder();
+                        for (var section : TimerSection.VALUES) {
+                            out.append(section.name()).append('=')
+                                    .append(String.format(Locale.ROOT, "%.2f", GpuTimers.avgMs(section))).append(' ');
+                        }
+                        ack(id,out.toString().trim(),null);
+                    }
                     default -> {
-                        if(value.startsWith("aurumdev lighting ")) {
+                        if(value.startsWith("aurumdev shot ")) {
+                            String name=value.substring("aurumdev shot ".length()).replaceAll("[^A-Za-z0-9_.-]","_");
+                            String requestId=id;
+                            ScreenshotRecorder.saveScreenshot(client.runDirectory,name+".png",client.getFramebuffer(),
+                                    text->ack(requestId,name+".png",null));
+                        } else if(value.startsWith("aurumdev lighting ")) {
                             LightingDebug.select(LightingDebug.View.valueOf(value.substring("aurumdev lighting ".length()).toUpperCase(Locale.ROOT)));
                             ack(id,"selected",null);
                         } else if(value.startsWith("aurumdev ")) throw new IllegalArgumentException("Unsupported test command");

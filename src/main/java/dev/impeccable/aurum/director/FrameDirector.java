@@ -9,7 +9,6 @@ import dev.impeccable.aurum.render.SkyRenderer;
 import dev.impeccable.aurum.render.shadow.ShadowRenderer;
 import dev.impeccable.aurum.render.terrain.TerrainShaders;
 import dev.impeccable.aurum.render.terrain.TerrainUniforms;
-import dev.impeccable.aurum.sky.SkyState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.CameraSubmersionType;
@@ -37,13 +36,10 @@ public final class FrameDirector {
                 && world.getDimensionEffects().getSkyType() == DimensionEffects.SkyType.NORMAL
                 && world.getDimension().hasSkyLight();
         boolean pipeline = Pipeline.isActive() && overworld;
-        if (pipeline) {
-            SkyState.update(world, SunState.elevation(), tickDelta);
-        }
-        boolean haveSky = pipeline && SkyState.current() != null;
+        boolean haveSky = pipeline;
         if (haveSky) {
             float gamma = client.options.getGamma().getValue().floatValue();
-            Atmosphere.update(SkyState.current(), gamma);
+            Atmosphere.update(world.getRainGradient(tickDelta), gamma);
             Camera camera = client.gameRenderer.getCamera();
             FogDirector.update(world, camera.getPos(), tickDelta);
             WindState.update(world, tickDelta, client.isPaused());

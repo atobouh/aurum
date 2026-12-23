@@ -7,8 +7,6 @@ import dev.impeccable.aurum.config.CloudStyle;
 import dev.impeccable.aurum.director.Atmosphere;
 import dev.impeccable.aurum.director.FogDirector;
 import dev.impeccable.aurum.render.shadow.ShadowRenderer;
-import dev.impeccable.aurum.sky.SkyLut;
-import dev.impeccable.aurum.sky.SkyState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.CloudRenderMode;
 import net.minecraft.client.render.Camera;
@@ -102,12 +100,11 @@ public final class SkyExtras {
     public static void run(int sceneTex, int depthTex, Matrix4f view, Matrix4f projection, Matrix4f invProj, Matrix4f invView) {
         MinecraftClient client = MinecraftClient.getInstance();
         ClientWorld world = client.world;
-        SkyLut lut = SkyState.current();
         cloudsDrawn = raysDrawn = flareOn = bloomDrawn = volumetricDrawn = aoDrawn = false;
         aoStrength = 0f;
         rayStrength = flareStrength = bloomStrength = volumetricStrength = 0f;
         cloudSlab[3] = 0f;
-        if (world == null || lut == null) return;
+        if (world == null || !Atmosphere.ready) return;
         ensureTargets(client.getFramebuffer().textureWidth, client.getFramebuffer().textureHeight);
         AurumConfig c = AurumConfig.get();
         float tickDelta = client.getTickDelta();
@@ -314,38 +311,25 @@ public final class SkyExtras {
         p.bind();
         p.set1i("u_CloudSdf", UNIT_A);
         p.set1i("u_Noise", UNIT_B);
-        p.set1i("u_SkyLut", 10);
-        p.set1f("u_SkyGrade", dev.impeccable.aurum.director.Atmosphere.skyGrade());
-        p.set4f("u_SkyAppearance", Atmosphere.skyAppearance[0], Atmosphere.skyAppearance[1], 0f, 0f);
-        p.set4f("u_SkyTone", dev.impeccable.aurum.director.Atmosphere.skyTone[0], dev.impeccable.aurum.director.Atmosphere.skyTone[1], dev.impeccable.aurum.director.Atmosphere.golden, 0f);
+        p.set4fv("u_Sky[0]", Atmosphere.sky);
         p.setMatrix("u_InvProj", invProj);
         p.setMatrix("u_InvView", invView);
         float[] sun = Atmosphere.sunDir;
         p.set3f("u_SunDir", sun[0], sun[1], sun[2]);
         p.set3f("u_LightDir", Atmosphere.lightDir[0], Atmosphere.lightDir[1], Atmosphere.lightDir[2]);
-        p.set3f("u_LightColor", Atmosphere.lightColor[0], Atmosphere.lightColor[1], Atmosphere.lightColor[2]);
-        float ca = Atmosphere.cloudAmbientScale;
-        p.set3f("u_SkyAmbient", Atmosphere.skyAmbient[0] * ca, Atmosphere.skyAmbient[1] * ca, Atmosphere.skyAmbient[2] * ca);
-        SkyLut lut = SkyState.current();
-        p.set4f("u_SunGlow", lut.sunGlow[0], lut.sunGlow[1], lut.sunGlow[2], Atmosphere.golden);
+        p.set3f("u_LightColor", Atmosphere.cloudLight[0], Atmosphere.cloudLight[1], Atmosphere.cloudLight[2]);
+        p.set3f("u_SkyAmbient", Atmosphere.cloudAmbient[0], Atmosphere.cloudAmbient[1], Atmosphere.cloudAmbient[2]);
         // Noise coordinates wrap at 4096 blocks (a whole number of tiles at every scale the shader uses).
         p.set4f("u_Layers", base, maxDist, cloudDrift(), c.cloudMotionVariation / 100f);
         GL20C.glUniform2f(p.uniform("u_NoiseCam"), (float) mod(cam.x + drift, 4096.0), (float) mod(cam.z, 4096.0));
         p.set4f("u_Offset", off1x, off1y, 0f, 0f);
         p.set1f("u_ShapeSet", c.cloudsPackShapes ? 1f : 0f);
         p.set4f("u_Shape", (float) blocksPerTexel, coverage, rain, 0f);
-        p.set4f("u_Look", Math.min(c.cloudShading / 100f, 1.5f), soft ? 0.85f : 1.3f, 0f, FogDirector.distanceDensity * 0.25f);
+        p.set4f("u_Look", Math.min(c.cloudShading / 100f, 1.5f), 1f, 0f, FogDirector.distanceDensity * 0.25f);
         p.set1f("u_TexSize", size);
-        float g = Atmosphere.golden * c.sunsetIntensity / 100f;
-        float lav = Math.max(-1f, Math.min(1f, c.skyLavender / 50f));
-        // Golden-hour cloud tint: mauve-pink by default, toward orange-gold when the sky tint is golden.
-        p.set3f("u_Tint", 1f + 0.10f * g * Math.max(-lav, 0f), 1f - 0.16f * g + 0.06f * g * Math.max(-lav, 0f), 1f + 0.30f * g * (1f + 1.6f * Math.min(lav, 0f)));
         p.set1f("u_PixelAngle", 2f / (projection.m11() * cloudH));
-        p.set4f("u_ToneParams", c.tonemap.ordinal(), Atmosphere.exposure, 0f, 0f);
-        p.set3f("u_WhiteBalance", Atmosphere.whiteBalance[0], Atmosphere.whiteBalance[1], Atmosphere.whiteBalance[2]);
         GlUtil.bindTexture(UNIT_A, CloudBaker.texture());
         GlUtil.bindTexture(UNIT_B, AurumTextures.noise());
-        GlUtil.bindTexture(10, SkyState.texture());
         GlUtil.drawFullscreenTriangle();
         cloudsDrawn = true;
 
@@ -368,8 +352,6 @@ public final class SkyExtras {
         pre.bind();
         pre.set1i("u_Scene", UNIT_A);
         GL20C.glUniform2f(pre.uniform("u_Texel"), 1f / width, 1f / height);
-        // 0.7.9: diffusion bloom (no threshold, expanded highlights; composite blends it energy-conserving).
-        GL20C.glUniform2f(pre.uniform("u_Threshold"), -1f, 0f);
         GlUtil.bindTexture(UNIT_A, sceneTex);
         GlUtil.drawFullscreenTriangle();
 
@@ -425,7 +407,7 @@ public final class SkyExtras {
         height = h;
         cloudW = fullRes ? w : Math.max(1, w / 2);
         cloudH = fullRes ? h : Math.max(1, h / 2);
-        cloudTex = GlUtil.createTexture(GL11C.GL_RGBA8, cloudW, cloudH, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR);
+        cloudTex = GlUtil.createTexture(GL30C.GL_RGBA16F, cloudW, cloudH, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_LINEAR);
         cloudFbo = fbo(cloudTex);
         quarterW = Math.max(1, w / 4);
         quarterH = Math.max(1, h / 4);

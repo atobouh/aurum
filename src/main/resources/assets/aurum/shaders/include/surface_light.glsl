@@ -39,7 +39,7 @@ AurumLight aurum_evaluateLight(vec2 lightCoord, vec3 pos, vec3 ng, inout vec3 n,
         // A restrained low-sun diffuse wrap keeps rough horizontal blocks lit while the shadow map still
         // cuts dark paths through them. Pure Lambert at grazing incidence made both sides read as ambient
         // fill, unlike the gold-lit ground and distinct silhouettes in the matched reference captures.
-        float wrap = 0.14 * u_SkyTone.z;
+        float wrap = 0.14 * u_Sky[1].w;
         ndl = max((dot(n, u_LightDir) + wrap) / (1.0 + wrap), 0.0);
         // Photon's lift(NoL, 0.25): faces at a grazing sun angle keep a little more light.
         ndl = (ndl * 1.25) / (1.0 + ndl * 0.25);
@@ -135,11 +135,11 @@ vec3 aurum_diffuseLight(AurumLight light, float ao) {
          + light.block * mix(1.0, ao, 0.6) + vec3(u_TerrainParams.z);
 }
 vec3 aurum_lightDiagnostic(AurumLight light, vec3 ng, float ao) {
-    if (u_LightingDebug == 1) return aurum_tonemap(light.direct * mix(1.0, ao, 0.35));
-    if (u_LightingDebug == 2) return aurum_tonemap(light.ambient * ao);
-    if (u_LightingDebug == 3) return aurum_tonemap(light.block * mix(1.0, ao, 0.6));
-    if (u_LightingDebug == 4) return aurum_tonemap(light.fallback * mix(1.0, ao, 0.6));
-    if (u_LightingDebug == 5) return aurum_tonemap(light.voxel * mix(1.0, ao, 0.6));
+    if (u_LightingDebug == 1) return aurum_encode(light.direct * mix(1.0, ao, 0.35));
+    if (u_LightingDebug == 2) return aurum_encode(light.ambient * ao);
+    if (u_LightingDebug == 3) return aurum_encode(light.block * mix(1.0, ao, 0.6));
+    if (u_LightingDebug == 4) return aurum_encode(light.fallback * mix(1.0, ao, 0.6));
+    if (u_LightingDebug == 5) return aurum_encode(light.voxel * mix(1.0, ao, 0.6));
     if (u_LightingDebug == 6) return vec3(1.0 - light.coverage, light.coverage, 0.0);
     if (u_LightingDebug == 7) return ng * 0.5 + 0.5;
     if (u_LightingDebug == 8) return vec3(ao);

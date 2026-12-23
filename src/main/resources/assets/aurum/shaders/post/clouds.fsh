@@ -2,7 +2,7 @@
 
 #include "common.glsl"
 #import <aurum:include/tonemap.glsl>
-#import <aurum:include/sky_lut.glsl>
+#import <aurum:include/sky_model.glsl>
 #import <aurum:include/cloud_motion.glsl>
 
 // Aurum clouds, two styles from one source (docs/research/SKY_EXTRAS.md, rounds two to four).
@@ -26,9 +26,8 @@ uniform mat4 u_InvProj;
 uniform mat4 u_InvView;
 uniform vec3 u_SunDir;
 uniform vec3 u_LightDir;
-uniform vec3 u_LightColor;
-uniform vec3 u_SkyAmbient;
-uniform vec4 u_SunGlow;      // rgb warm scattered sunlight, a = golden-hour amount
+uniform vec3 u_LightColor;   // sun or moon light as the clouds see it (Atmosphere.cloudLight)
+uniform vec3 u_SkyAmbient;   // sky light as the clouds see it
 uniform vec4 u_Layers;       // x cloud base height relative to camera, y max distance, z time (blocks, wrapped), w wind variation
 uniform vec4 u_Offset;       // xy layout offset at the camera (cells), zw unused
 uniform vec4 u_Shape;        // x blocks per texel, y coverage (texels), z rain, w unused
@@ -36,7 +35,6 @@ uniform vec4 u_Look;         // x shading amount, y brightness, z unused, w haze
 uniform vec2 u_NoiseCam;     // camera xz plus wind drift (x), wrapped to 4096 blocks on the CPU for precision
 uniform float u_PixelAngle;  // radians per output pixel
 uniform float u_TexSize;     // cloud texels across the baked field (256 for vanilla)
-uniform vec3 u_Tint;         // golden-hour push toward peach and mauve (references: Nostalgia at sunset)
 
 in vec2 v_Uv;
 out vec4 fragColor;
@@ -145,50 +143,25 @@ vec3 normalAt(vec3 p, int layer, float d2) {
     return dot(n, n) > 1e-8 ? normalize(n) : vec3(0.0, sign(dy + 1e-4), 0.0);
 }
 
-// Story Mode shading with depth through tone, matched side by side with Nostalgia 0 and 6: the side faces are
-// the brightest, near-white parts (lit, with a slight lift toward the top), bellies are a softer lavender with a
-// slow tonal drift, tops bright; a warm rim on edges facing the sun; the higher layer slightly lighter and
-// cooler, like it is further away.
+// Each face gets its own tone, so a blocky cloud reads as a solid: tops catch the sun, sides brighten toward
+// the top, bellies sit in sky light. A warm rim where the view looks toward the sun.
 vec3 shade(vec3 p, vec3 n, vec3 dir, int layer, float d2) {
-    float up = lightUp();
     float ndl = saturate(dot(n, u_LightDir) * 0.6 + 0.4);
     float centre = u_Layers.x + (layer == 0 ? L1_CENTRE : L2_CENTRE);
     float halfT = layer == 0 ? L1_HALF : L2_HALF;
     float h = saturate((p.y - centre) / (2.0 * halfT) + 0.5);
-    // Clouds scatter all colours alike: take the sky light's brightness with only part of its blue, or every
-    // cloud turns blue-grey (the references are near-white with a lavender tint in shade).
-    vec3 skyL = mix(u_SkyAmbient, vec3(luminance(u_SkyAmbient)), 0.55) * vec3(1.04, 1.0, 1.06);
-
-    // 0.7.8: real light-to-shade contrast (Nostalgia: bright white sides and tops, clearly darker lavender-blue
-    // bellies, each side brightening toward the top). Ours were one uniform light grey.
-    vec3 top = skyL * 1.30 + u_LightColor * 0.62 * ndl * up;
+    vec3 top = u_SkyAmbient * 0.95 + u_LightColor * 0.62 * ndl;
     float drift = noise(p.xz, vec2(1.0), 256.0, vec2(0.0));
-    // Light lavender undersides (Nostalgia); 0.7.9's darker blue read as grey overcast in the user's game.
-    vec3 belly = (skyL * vec3(0.96, 0.97, 1.06) + u_LightColor * 0.12 * up) * (0.94 + 0.12 * drift);
-    vec3 side = (skyL * 1.22 + u_LightColor * 0.50 * ndl * up) * mix(0.72, 1.06, h * h * (3.0 - 2.0 * h));
-    // Blend by facing: flat faces get their own tone, the rounded edges blend smoothly between them.
+    vec3 belly = (u_SkyAmbient * 0.82 + u_LightColor * 0.10) * (0.94 + 0.12 * drift);
+    vec3 side = (u_SkyAmbient * 0.92 + u_LightColor * 0.48 * ndl) * mix(0.75, 1.06, h * h * (3.0 - 2.0 * h));
     float topW = smoothstep(0.35, 0.9, n.y), botW = smoothstep(0.35, 0.9, -n.y);
-    // Bellies darken gently toward the middle of a cloud (light reaches the edges more easily): volume.
-    belly *= mix(1.0, 0.88, smoothstep(0.0, u_Shape.x * 1.5, -d2));
+    belly *= mix(1.0, 0.86, smoothstep(0.0, u_Shape.x * 1.5, -d2));
     vec3 c = side * (1.0 - topW - botW) + top * topW + belly * botW;
-    // Soft glow along the silhouette, where the view grazes the rounded edge: the pillowy rims of the references.
-    float graze = 1.0 - saturate(dot(n, -dir));
-    c += skyL * 0.30 * graze * graze * graze;
-    c = mix(u_SkyAmbient * 1.1 + u_LightColor * 0.35 * up, c, u_Look.x);
-    if (layer == 1) c *= vec3(1.03, 1.05, 1.10);
     float toSun = saturate(dot(dir, u_SunDir));
-    float rim = (1.0 - abs(n.y)) * saturate(dot(n, u_LightDir));
-    c += u_SunGlow.rgb * (pow(toSun, 6.0) * (1.0 - abs(n.y)) + rim * 0.25) * (0.3 + 0.7 * u_SunGlow.a);
-    // At golden hour the sun-facing sides and bellies catch the low sun and glow orange-pink (Photon's sunsets),
-    // instead of dull pink-brown slabs lit only by the dimming sky.
-    float faceSun = saturate(dot(n, normalize(vec3(u_SunDir.x, 0.0, u_SunDir.z) + vec3(0.0, -0.15, 0.0))) * 0.7 + 0.3);
-    c += u_SunGlow.rgb * u_SunGlow.a * (0.28 * faceSun + 0.20 * pow(toSun, 3.0)); // 0.9.0: was 0.55/0.35 (blood-red clouds)
-    // 0.8.6: clouds are white, not warm grey (same-scene comparison: ours (138,149,151) mid-tone with yellowish
-    // tops vs Complementary (195,201,216)). By day the colour is pulled to a cool neutral and lifted; golden
-    // hour keeps its warm and pink light.
-    float dayW = 1.0 - u_SunGlow.a;
-    c = mix(c, vec3(luminance(c)) * vec3(0.97, 0.99, 1.05), 0.65 * dayW) * mix(1.0, 1.22, dayW);
-    return c * u_Tint * u_Look.y * (1.0 - 0.45 * u_Shape.z);
+    float t2 = toSun * toSun;
+    c += u_LightColor * t2 * t2 * t2 * (1.0 - abs(n.y)) * 0.55;
+    c = mix(u_SkyAmbient + u_LightColor * 0.40, c, u_Look.x);
+    return c * u_Look.y;
 }
 
 vec4 clouds(vec3 dir, vec3 sky) {
@@ -234,7 +207,7 @@ vec4 clouds(vec3 dir, vec3 sky) {
     vec3 lit = aerial(c, sky, bestT);
     // The higher tier sits further into the sky: fade it a little toward the sky colour (depth, Nostalgia).
     if (bestLayer == 1) lit = mix(lit, sky, 0.22);
-    return vec4(aurum_tonemap(lit) * alpha, alpha);
+    return vec4(aurum_encode(lit) * alpha, alpha);
 }
 
 #else
@@ -249,19 +222,28 @@ float density(vec3 p, out float belowTop, out float height) {
     float y = p.y - (u_Layers.x + BOTTOM);
     float s = u_Shape.x;
     // Far from any cloud cell: empty, one fetch.
-    float raw = cloud2d(p.xz, u_Offset.xy, s, 0) / s;
-    if (raw > 2.2) return 0.0;
+    float shift = (0.56 - noise(p.xz, vec2(1.0), 512.0, vec2(311.0, 67.0))) * 3.6;
+    if (cloud2d(p.xz, u_Offset.xy, s, 0) / s + shift > 2.6) return 0.0;
     float warp = noise(p.xz, vec2(1.0), 256.0, vec2(0.0)) - 0.5;
     float d2 = cloud2d(p.xz + vec2(warp, -warp) * 26.0, u_Offset.xy, s, 0) / s;
-    float cover = smoothstep(1.6, -0.7, d2);
+    // A very large field gathers cells into banks and leaves open sky between them, so sizes vary.
+    d2 += shift;
+    float cover = smoothstep(1.3, -1.1, d2);
     if (cover <= 0.0) return 0.0;
-    float n = noise(p.xz, vec2(1.0, 1.5), 64.0, vec2(y * 2.5, u_Layers.z * 0.25));
-    float top = mix(6.0, TOP - 2.0, cover * cover) * (0.55 + 0.9 * n);
-    float bottom = 2.0 + 3.0 * (1.0 - n) * (1.0 - cover);
-    float dens = smoothstep(bottom, bottom + 3.0, y) * smoothstep(top, top - max(top * 0.45, 2.0), y) * cover;
-    dens = saturate(dens * 1.9 - (1.0 - n) * 0.4);
+    // Rounded cumulus: a flat base and a dome that is highest over the middle of a cell, with large bumps.
+    float big = saturate(warp * 1.6 + 0.5);   // the same fetch: no extra cost
+    float top = 4.0 + (TOP - 8.0) * sqrt(cover) * (0.35 + 0.95 * big);
+    float base = 3.0;
+    if (y > top || y < base - 2.0) return 0.0;
+    // Billows that change with height: two noise slices blended, so shapes stay round instead of streaking.
+    float layer = y / 9.0, k = floor(layer), f = layer - k;
+    float a = noise(p.xz, vec2(1.0), 64.0, vec2(k * 23.0, k * 41.0));
+    float b = noise(p.xz, vec2(1.0), 64.0, vec2((k + 1.0) * 23.0, (k + 1.0) * 41.0));
+    float billow = mix(a, b, f * f * (3.0 - 2.0 * f));
+    float shape = cover * smoothstep(base - 2.0, base + 2.0, y) * (1.0 - smoothstep(top * 0.55, top, y));
+    float dens = saturate((shape - (1.0 - billow) * 0.75) * 2.6);
     belowTop = max(top - y, 0.0);
-    height = saturate((y - bottom) / max(top - bottom, 1.0));
+    height = saturate((y - base) / max(top - base, 1.0));
     return dens;
 }
 
@@ -284,13 +266,11 @@ vec4 clouds(vec3 dir, vec3 sky) {
         float dt = (tf - tn) / float(STEPS);
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         float t = tn + dt * jitter;
-        float up = lightUp();
         float toSun = saturate(dot(dir, u_SunDir));
         // Mostly even scattering plus a forward lobe: silver linings toward the sun.
-        float phase = 0.8 + 1.6 * pow(toSun, 8.0) * (0.4 + 0.6 * u_SunGlow.a);
-        // 0.9.0, Photon-like cumulus: cool grey-blue shaded bases, bright sky-lit tops.
-        vec3 belly = u_SkyAmbient * vec3(0.50, 0.56, 0.70) + u_LightColor * 0.05 * up;
-        vec3 topAmb = u_SkyAmbient * 1.25;
+        float phase = 0.75 + 1.6 * pow(toSun, 8.0);
+        vec3 belly = u_SkyAmbient * 0.68 + u_LightColor * 0.05;
+        vec3 topAmb = u_SkyAmbient * 1.05;
         for (int i = 0; i < STEPS; i++) {
             float belowTop, height;
             float d = density(dir * t, belowTop, height);
@@ -305,7 +285,7 @@ vec4 clouds(vec3 dir, vec3 sky) {
                 // Powder (Photon's blocky_clouds_scattering): thin, wispy parts scatter less of the sun back to the
                 // eye than the dense body, which gives cumulus their sculpted, defined look.
                 sunT *= 0.45 + 0.55 * (1.0 - exp(-6.0 * d));
-                vec3 light = u_LightColor * sunT * phase * up * 1.25 + mix(belly, topAmb, height * height);
+                vec3 light = u_LightColor * sunT * phase + mix(belly, topAmb, height);
                 col += trans * a * light;
                 tSum += t * trans * a;
                 wSum += trans * a;
@@ -319,10 +299,10 @@ vec4 clouds(vec3 dir, vec3 sky) {
     vec4 result = vec4(0.0);
     if (alpha > 0.002) {
         float tAvg = tSum / max(wSum, 1e-4);
-        vec3 c = col / alpha * u_Tint * u_Look.y * (1.0 - 0.4 * u_Shape.z);
-        c = mix(u_SkyAmbient * 1.1 + u_LightColor * 0.35 * lightUp(), c, u_Look.x);
+        vec3 c = col / alpha * u_Look.y * (1.0 - 0.3 * u_Shape.z);
+        c = mix(u_SkyAmbient + u_LightColor * 0.40, c, u_Look.x);
         alpha *= 1.0 - smoothstep(0.75 * u_Layers.y, u_Layers.y, tAvg);
-        result = vec4(aurum_tonemap(aerial(c, sky, tAvg)) * alpha, alpha);
+        result = vec4(aurum_encode(aerial(c, sky, tAvg)) * alpha, alpha);
     }
 
     // High cirrus streaks: smooth, so they never look blocky. Behind the cumulus.
@@ -331,14 +311,13 @@ vec4 clouds(vec3 dir, vec3 sky) {
         float t = hc / dir.y;
         if (t < u_Layers.y * 2.5) {
             vec2 xz = (dir * t).xz;
-            float n = noise(xz, vec2(0.5, 1.5), 512.0, vec2(u_Layers.z * 0.5, 0.0));
+            float n = noise(xz, vec2(0.75, 1.25), 512.0, vec2(u_Layers.z * 0.5, 0.0));
             float n2 = noise(xz, vec2(0.75, 2.0), 128.0, vec2(u_Layers.z, 31.0));
-            float cover = smoothstep(0.52, 0.85, n * 0.75 + n2 * 0.35) * 0.45 * (1.0 - 0.7 * u_Shape.z);
+            float cover = smoothstep(0.58, 0.95, n * 0.75 + n2 * 0.35) * 0.22 * (1.0 - 0.7 * u_Shape.z);
             cover *= 1.0 - smoothstep(u_Layers.y, u_Layers.y * 2.5, t);
             if (cover > 0.002) {
-                vec3 c = (u_SkyAmbient * 1.25 + u_LightColor * 0.30 * lightUp()) * u_Tint * u_Look.y;
-                c += u_SunGlow.rgb * pow(saturate(dot(dir, u_SunDir)), 6.0) * (0.3 + 0.7 * u_SunGlow.a);
-                vec3 cc = aurum_tonemap(aerial(c, sky, t * 0.5));
+                vec3 c = (u_SkyAmbient + u_LightColor * (0.35 + 0.8 * pow(saturate(dot(dir, u_SunDir)), 6.0))) * u_Look.y;
+                vec3 cc = aurum_encode(aerial(c, sky, t * 0.5));
                 result = vec4(result.rgb + cc * cover * (1.0 - result.a), result.a + cover * (1.0 - result.a));
             }
         }
