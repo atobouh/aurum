@@ -473,3 +473,8 @@ Details in docs/research/GOLD_PIPELINE.md. Deviations from AURUM_SPEC.md:
   new neutral defaults.
 - The Photon reference is no longer a lock (user's choice). The aim is Complementary-like clarity with our own
   colours. The water is unchanged in shape and reflections; its glint was rescaled for HDR.
+
+## 0.10.1: invalid-pixel guard (2026-12-24)
+
+A LAN guest reported heavy flicker on 0.10.x (GPU and symptom not yet known). Precaution: NaN/Inf pixels are dropped
+before bloom and composite, because the float scene buffer no longer discards them. Not confirmed to be the cause.

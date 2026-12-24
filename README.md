@@ -4,11 +4,11 @@ A Fabric 1.20.1 client mod with its own rendering pipeline on top of Sodium 0.5.
 light, shadows, atmospheric haze, clouds and reflective water. Its performance target is 60 FPS at 1080p on an
 Intel UHD 620; the current cloud environment cannot verify that target.
 
-Current build: **0.10.0**. A new colour pipeline: the whole world is drawn in high dynamic range and one tone
+Current build: **0.10.1**. A new colour pipeline: the whole world is drawn in high dynamic range and one tone
 curve is applied at the end, with hand-tuned sun, shade and sky colours for each time of day. See
 [docs/research/GOLD_PIPELINE.md](docs/research/GOLD_PIPELINE.md).
 
-- [Download Aurum 0.10.0](https://raw.githubusercontent.com/atobouh/aurum/main/dist/aurum-0.10.0.jar)
+- [Download Aurum 0.10.1](https://raw.githubusercontent.com/atobouh/aurum/main/dist/aurum-0.10.1.jar)
 
 Older builds are in [dist/](dist/); their reports are in [docs/reports/](docs/reports/).
 

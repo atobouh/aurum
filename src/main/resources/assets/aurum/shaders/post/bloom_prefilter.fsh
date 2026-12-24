@@ -15,7 +15,7 @@ in vec2 v_Uv;
 out vec4 fragColor;
 
 vec3 tap(vec2 o, out float w) {
-    vec3 c = min(aurum_decode(texture(u_Scene, v_Uv + o * u_Texel).rgb), vec3(24.0));
+    vec3 c = min(aurum_decode(aurum_finite(texture(u_Scene, v_Uv + o * u_Texel).rgb)), vec3(24.0));
     w = 1.0 / (1.0 + 0.25 * max(c.r, max(c.g, c.b)));
     return c * w;
 }

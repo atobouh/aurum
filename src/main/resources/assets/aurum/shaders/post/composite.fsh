@@ -158,7 +158,7 @@ vec3 flare(vec2 uv, float vis) {
 }
 
 void main() {
-    vec3 stored = texture(u_Scene, v_Uv).rgb;
+    vec3 stored = aurum_finite(texture(u_Scene, v_Uv).rgb);
     // Diagnostic views, and places Aurum does not light (other dimensions, underwater), pass through untouched.
     if (u_LightingDebug > 0 || u_Flags.w < 0.5) { fragColor = vec4(stored, 1.0); return; }
     float depth = texture(u_Depth, v_Uv).r;
